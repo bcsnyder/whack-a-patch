@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Whack-a-Patch — Federal Preemption Simulator</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Inter:wght@400;500;600;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --navy: #1a2744;
+      --navy-light: #263a5e;
+      --gold: #c5a44e;
+      --gold-light: #dcc06e;
+      --cream: #f5f0e6;
+      --red: #b22234;
+      --green-felt: #2d5a3d;
+      --green-dark: #1e3d29;
+      --parchment: #f4ead5;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--navy);
+      color: var(--cream);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    #root { min-height: 100vh; }
+
+    /* Custom cursor - hidden, we draw our own */
+    .game-active, .game-active * { cursor: none !important; }
+
+    .hammer-cursor {
+      position: fixed;
+      pointer-events: none;
+      z-index: 10000;
+      width: 80px;
+      transform: translate(-40px, -10px) rotate(-15deg);
+      transition: transform 0.08s ease-out;
+      filter: drop-shadow(2px 4px 6px rgba(0,0,0,0.4));
+    }
+
+    .hammer-cursor.whacking {
+      transform: translate(-40px, -10px) rotate(15deg) scale(0.9);
+    }
+
+    .hammer-cursor svg { width: 100%; height: auto; }
+
+    /* Header */
+    .game-header {
+      text-align: center;
+      padding: 20px 20px 10px;
+      background: linear-gradient(180deg, rgba(26,39,68,1) 0%, rgba(26,39,68,0.95) 100%);
+      position: relative;
+    }
+
+    .game-header::after {
+      content: '';
+      display: block;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--gold), transparent);
+      margin-top: 10px;
+    }
+
+    .game-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 2.2rem;
+      font-weight: 900;
+      letter-spacing: 0.05em;
+      color: var(--cream);
+      text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+
+    .game-title span { color: var(--gold); }
+
+    .game-subtitle {
+      font-family: 'EB Garamond', serif;
+      font-style: italic;
+      font-size: 1rem;
+      color: var(--gold-light);
+      margin-top: 4px;
+      opacity: 0.85;
+    }
+
+    /* HUD */
+    .hud {
+      display: flex;
+      justify-content: center;
+      gap: 40px;
+      padding: 12px 20px;
+      background: var(--navy-light);
+      border-bottom: 2px solid var(--gold);
+    }
+
+    .hud-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    .hud-label {
+      color: var(--gold);
+      text-transform: uppercase;
+      font-size: 0.75rem;
+      letter-spacing: 0.1em;
+    }
+
+    .hud-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      min-width: 40px;
+      text-align: center;
+    }
+
+    .timer-warning { color: var(--red); animation: pulse 0.5s ease-in-out infinite alternate; }
+    @keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } }
+
+    /* Game Board */
+    .board-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 30px 20px 40px;
+      min-height: calc(100vh - 200px);
+    }
+
+    .game-board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      max-width: 600px;
+      width: 100%;
+    }
+
+    /* Hole */
+    .hole {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .hole-mole-area {
+      position: relative;
+      width: 140px;
+      height: 120px;
+      overflow: hidden;
+    }
+
+    .hole-front {
+      position: relative;
+      width: 140px;
+      height: 40px;
+      z-index: 2;
+    }
+
+    .hole-front svg { width: 100%; height: 100%; }
+
+    .state-label {
+      font-family: 'Playfair Display', serif;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--gold);
+      letter-spacing: 0.1em;
+      margin-top: 4px;
+      text-align: center;
+    }
+
+    /* Bill (mole) */
+    .bill {
+      position: absolute;
+      bottom: -90px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 110px;
+      transition: bottom 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+      z-index: 1;
+    }
+
+    .bill.active {
+      bottom: 10px;
+    }
+
+    .bill.whacked {
+      bottom: -90px;
+      transition: bottom 0.15s ease-in;
+    }
+
+    .bill-paper {
+      background: var(--parchment);
+      border: 2px solid #b8a88a;
+      border-radius: 4px 4px 0 0;
+      padding: 8px 6px;
+      text-align: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      position: relative;
+    }
+
+    .bill-paper::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 4px;
+      background: var(--red);
+    }
+
+    .bill-seal {
+      width: 24px;
+      height: 24px;
+      margin: 0 auto 4px;
+      opacity: 0.4;
+    }
+
+    .bill-number {
+      font-family: 'EB Garamond', serif;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #333;
+      line-height: 1.2;
+    }
+
+    .bill-type {
+      font-size: 0.6rem;
+      color: #777;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-top: 2px;
+    }
+
+    /* Hit/Miss Messages */
+    .float-message {
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'Playfair Display', serif;
+      font-weight: 900;
+      font-size: 1.15rem;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 100;
+      animation: floatUp 1.4s ease-out forwards;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .float-message.hit {
+      color: #ff1a1a;
+      text-shadow: 0 0 8px rgba(255,26,26,0.6), 0 0 20px rgba(255,26,26,0.3), 0 2px 4px rgba(0,0,0,0.5);
+    }
+
+    .float-message.miss {
+      color: #44ff66;
+      text-shadow: 0 0 8px rgba(68,255,102,0.6), 0 0 20px rgba(68,255,102,0.3), 0 2px 4px rgba(0,0,0,0.5);
+    }
+
+    @keyframes floatUp {
+      0% { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.5); }
+      15% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.2); }
+      30% { transform: translateX(-50%) translateY(-5px) scale(1); }
+      100% { opacity: 0; transform: translateX(-50%) translateY(-70px) scale(0.9); }
+    }
+
+    /* Start Screen */
+    .start-screen, .end-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: calc(100vh - 80px);
+      padding: 40px 20px;
+      text-align: center;
+    }
+
+    .start-seal {
+      width: 120px;
+      height: 120px;
+      margin-bottom: 20px;
+      opacity: 0.8;
+    }
+
+    .start-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 3rem;
+      font-weight: 900;
+      margin-bottom: 8px;
+    }
+
+    .start-title span { color: var(--gold); }
+
+    .start-tagline {
+      font-family: 'EB Garamond', serif;
+      font-style: italic;
+      font-size: 1.2rem;
+      color: var(--gold-light);
+      margin-bottom: 30px;
+    }
+
+    .start-instructions {
+      max-width: 500px;
+      margin-bottom: 30px;
+      line-height: 1.6;
+      color: rgba(245,240,230,0.8);
+      font-size: 0.95rem;
+    }
+
+    .start-btn, .restart-btn {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.2rem;
+      font-weight: 700;
+      padding: 14px 40px;
+      background: var(--gold);
+      color: var(--navy);
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: all 0.2s;
+      text-transform: uppercase;
+    }
+
+    .start-btn:hover, .restart-btn:hover {
+      background: var(--gold-light);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(197,164,78,0.3);
+    }
+
+    /* End Screen */
+    .end-score {
+      font-size: 4rem;
+      font-weight: 900;
+      font-family: 'Playfair Display', serif;
+      color: var(--gold);
+      margin: 10px 0;
+    }
+
+    .end-label {
+      font-size: 1rem;
+      color: rgba(245,240,230,0.7);
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+    }
+
+    .end-stats {
+      display: flex;
+      gap: 30px;
+      margin: 20px 0;
+    }
+
+    .end-stat {
+      text-align: center;
+    }
+
+    .end-stat-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--cream);
+    }
+
+    .end-stat-label {
+      font-size: 0.75rem;
+      color: rgba(245,240,230,0.6);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .achievements {
+      margin: 25px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .achievement {
+      background: rgba(197,164,78,0.15);
+      border: 1px solid var(--gold);
+      border-radius: 6px;
+      padding: 10px 24px;
+      font-family: 'Playfair Display', serif;
+      font-size: 1rem;
+      color: var(--gold-light);
+    }
+
+    .achievement-icon { margin-right: 8px; }
+
+    .disclaimer {
+      margin-top: 30px;
+      font-size: 0.75rem;
+      color: rgba(245,240,230,0.4);
+      font-style: italic;
+      max-width: 400px;
+    }
+
+    /* Responsive */
+    @media (max-width: 500px) {
+      .game-title { font-size: 1.5rem; }
+      .start-title { font-size: 2rem; }
+      .game-board { gap: 12px; }
+      .hole-mole-area { width: 100px; height: 90px; }
+      .hole-front { width: 100px; height: 30px; }
+      .bill { width: 80px; }
+      .bill-number { font-size: 0.65rem; }
+      .hammer-cursor { width: 60px; }
+      .hud { gap: 20px; }
+      .hud-value { font-size: 1.2rem; }
+      .end-stats { gap: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    // ─── Game Data ───────────────────────────────────────────────
+
+    const STATES = ['CA', 'NY', 'TX', 'MA', 'FL', 'NE', 'UT', 'IL', 'WA'];
+
+    const BILLS = [
+      { id: 'ca-sb-1047', label: 'CA SB 1047', type: 'AI Safety', state: 'CA' },
+      { id: 'ca-sb-53', label: 'CA SB 53', type: 'AI Transparency', state: 'CA' },
+      { id: 'ny-a1234', label: 'NY A.1234', type: 'AI Accountability', state: 'NY' },
+      { id: 'ny-s5678', label: 'NY S.5678', type: 'AI Oversight', state: 'NY' },
+      { id: 'tx-hb-200', label: 'TX HB 200', type: 'AI Regulation', state: 'TX' },
+      { id: 'ma-s100', label: 'MA S.100', type: 'AI Ethics', state: 'MA' },
+      { id: 'fl-sb-300', label: 'FL SB 300', type: 'AI Consumer Protection', state: 'FL' },
+      { id: 'ne-lb-1083', label: 'NE LB 1083', type: 'AI Governance', state: 'NE' },
+      { id: 'ut-hb-286', label: 'UT HB 286', type: 'AI Policy', state: 'UT' },
+      { id: 'il-hb-500', label: 'IL HB 500', type: 'AI Disclosure', state: 'IL' },
+      { id: 'wa-sb-750', label: 'WA SB 750', type: 'AI Standards', state: 'WA' },
+      { id: 'raise-act', label: 'RAISE Act', type: 'Federal AI Bill', state: null },
+      { id: 'traiga', label: 'TRAIGA', type: 'Federal AI Bill', state: null },
+    ];
+
+    const HIT_MESSAGES = [
+      'PREEMPTED!',
+      'State sovereignty denied!',
+      'Federal supremacy!',
+      'Not in my America!',
+      'Uniformity achieved!',
+      'Commerce clause invoked!',
+      'Supremacy clause activated!',
+      'One framework to rule them all!',
+    ];
+
+    const MISS_MESSAGES = [
+      'Democracy survives!',
+      "States' rights win!",
+      'Local governance prevails!',
+      'The laboratory of democracy lives!',
+      'Federalism works!',
+      '10th Amendment holds!',
+      'Innovation through diversity!',
+    ];
+
+    const GAME_DURATION = 30;
+
+    // ─── Sound Engine (Web Audio API) ───────────────────────────
+
+    const SFX = (() => {
+      let ctx = null;
+      const getCtx = () => {
+        if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') ctx.resume();
+        return ctx;
+      };
+
+      // Bill pops up — springy "boing" sound
+      function popUp() {
+        const c = getCtx();
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(300, c.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(600, c.currentTime + 0.08);
+        osc.frequency.exponentialRampToValueAtTime(400, c.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.25, c.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, c.currentTime + 0.2);
+        osc.start(c.currentTime);
+        osc.stop(c.currentTime + 0.2);
+      }
+
+      // Swat (miss the bill) — quick whoosh / slap
+      function swat() {
+        const c = getCtx();
+        const bufSize = c.sampleRate * 0.08;
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+        }
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        const filter = c.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(2000, c.currentTime);
+        filter.frequency.exponentialRampToValueAtTime(500, c.currentTime + 0.08);
+        filter.Q.value = 1.5;
+        const gain = c.createGain();
+        gain.gain.setValueAtTime(0.3, c.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, c.currentTime + 0.1);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(c.destination);
+        src.start(c.currentTime);
+      }
+
+      // Hit a bill — satisfying stamp thud + crunch
+      function hit() {
+        const c = getCtx();
+        // Thud
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(150, c.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(50, c.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.4, c.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, c.currentTime + 0.2);
+        osc.start(c.currentTime);
+        osc.stop(c.currentTime + 0.2);
+        // Paper crunch
+        const bufSize = c.sampleRate * 0.12;
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 2);
+        }
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        const filter = c.createBiquadFilter();
+        filter.type = 'highpass';
+        filter.frequency.value = 800;
+        const g2 = c.createGain();
+        g2.gain.setValueAtTime(0.2, c.currentTime);
+        g2.gain.exponentialRampToValueAtTime(0.01, c.currentTime + 0.12);
+        src.connect(filter);
+        filter.connect(g2);
+        g2.connect(c.destination);
+        src.start(c.currentTime + 0.02);
+      }
+
+      // Bill escapes — descending sad trombone-ish tone
+      function escape() {
+        const c = getCtx();
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(400, c.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(200, c.currentTime + 0.3);
+        gain.gain.setValueAtTime(0.15, c.currentTime);
+        gain.gain.linearRampToValueAtTime(0.15, c.currentTime + 0.15);
+        gain.gain.exponentialRampToValueAtTime(0.01, c.currentTime + 0.35);
+        osc.start(c.currentTime);
+        osc.stop(c.currentTime + 0.35);
+      }
+
+      // Game over — dramatic gavel sequence
+      function gameOver() {
+        const c = getCtx();
+        [0, 0.2, 0.4].forEach((offset, i) => {
+          const osc = c.createOscillator();
+          const gain = c.createGain();
+          osc.connect(gain);
+          gain.connect(c.destination);
+          osc.type = 'sine';
+          const freq = i === 2 ? 100 : 150;
+          osc.frequency.setValueAtTime(freq, c.currentTime + offset);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.5, c.currentTime + offset + 0.25);
+          const vol = i === 2 ? 0.5 : 0.35;
+          gain.gain.setValueAtTime(vol, c.currentTime + offset);
+          gain.gain.exponentialRampToValueAtTime(0.01, c.currentTime + offset + 0.3);
+          osc.start(c.currentTime + offset);
+          osc.stop(c.currentTime + offset + 0.3);
+        });
+        // Final reverb-ish noise
+        const bufSize = c.sampleRate * 0.5;
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 3);
+        }
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        const filter = c.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 400;
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.15, c.currentTime + 0.4);
+        g.gain.exponentialRampToValueAtTime(0.01, c.currentTime + 0.9);
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(c.destination);
+        src.start(c.currentTime + 0.4);
+      }
+
+      return { popUp, swat, hit, escape, gameOver };
+    })();
+
+    // ─── SVG Components ─────────────────────────────────────────
+
+    function HoleFront() {
+      return (
+        <svg viewBox="0 0 140 40" fill="none">
+          <ellipse cx="70" cy="20" rx="68" ry="18"
+            fill="#1a1a1a" stroke="#333" strokeWidth="2"/>
+          <ellipse cx="70" cy="16" rx="62" ry="14"
+            fill="#0d0d0d"/>
+        </svg>
+      );
+    }
+
+    function SealIcon({ size = 24 }) {
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{display:'block',margin:'0 auto 4px'}}>
+          <circle cx="12" cy="12" r="10" stroke="#8b7355" strokeWidth="1.5" fill="none"/>
+          <circle cx="12" cy="12" r="7" stroke="#8b7355" strokeWidth="1" fill="none"/>
+          <text x="12" y="15" textAnchor="middle" fontSize="7" fill="#8b7355" fontFamily="serif">★</text>
+        </svg>
+      );
+    }
+
+    function HammerSVG() {
+      return (
+        <svg viewBox="0 0 80 120" fill="none">
+          {/* Paper document */}
+          <rect x="5" y="5" width="70" height="90" rx="2" fill="#f9f6ef"
+            stroke="#c5a44e" strokeWidth="1.5"/>
+          {/* Gold header bar */}
+          <rect x="5" y="5" width="70" height="16" rx="2" fill="#1a2744"/>
+          <text x="40" y="17" textAnchor="middle" fontSize="7"
+            fill="#c5a44e" fontFamily="'Playfair Display',serif" fontWeight="700">
+            THE WHITE HOUSE
+          </text>
+          {/* Seal */}
+          <circle cx="40" cy="34" r="8" stroke="#c5a44e" strokeWidth="0.8" fill="none"/>
+          <text x="40" y="37" textAnchor="middle" fontSize="7" fill="#c5a44e">★</text>
+          {/* Lines of "text" */}
+          <rect x="15" y="48" width="50" height="2" rx="1" fill="#ddd"/>
+          <rect x="15" y="54" width="45" height="2" rx="1" fill="#ddd"/>
+          <rect x="15" y="60" width="50" height="2" rx="1" fill="#ddd"/>
+          <rect x="15" y="66" width="35" height="2" rx="1" fill="#ddd"/>
+          {/* Signature scrawl */}
+          <path d="M20 80 Q30 74 40 80 Q50 86 60 78" stroke="#333" strokeWidth="1.5" fill="none"/>
+          {/* Red PREEMPTED stamp */}
+          <g transform="rotate(-12 40 55)">
+            <rect x="12" y="44" width="56" height="18" rx="2"
+              fill="none" stroke="#b22234" strokeWidth="2" opacity="0.7"/>
+            <text x="40" y="57" textAnchor="middle" fontSize="9"
+              fill="#b22234" fontFamily="'Inter',sans-serif" fontWeight="700"
+              opacity="0.7">PREEMPTED</text>
+          </g>
+          {/* Handle hint */}
+          <rect x="35" y="95" width="10" height="20" rx="2" fill="#8b7355"/>
+        </svg>
+      );
+    }
+
+    function EagleSeal() {
+      return (
+        <svg viewBox="0 0 120 120" fill="none" className="start-seal">
+          <circle cx="60" cy="60" r="55" stroke="#c5a44e" strokeWidth="2" fill="none"/>
+          <circle cx="60" cy="60" r="45" stroke="#c5a44e" strokeWidth="1" fill="none" strokeDasharray="4 3"/>
+          <text x="60" y="50" textAnchor="middle" fontSize="28" fill="#c5a44e">★</text>
+          <text x="60" y="70" textAnchor="middle" fontSize="9" fill="#c5a44e"
+            fontFamily="'Playfair Display',serif" fontWeight="700">
+            E PLURIBUS
+          </text>
+          <text x="60" y="82" textAnchor="middle" fontSize="9" fill="#c5a44e"
+            fontFamily="'Playfair Display',serif" fontWeight="700">
+            PREEMPTUM
+          </text>
+        </svg>
+      );
+    }
+
+    // ─── Hammer Cursor ──────────────────────────────────────────
+
+    function HammerCursor({ gameActive }) {
+      const ref = useRef(null);
+      const [whacking, setWhacking] = useState(false);
+
+      useEffect(() => {
+        if (!gameActive) return;
+        const move = (e) => {
+          if (ref.current) {
+            ref.current.style.left = e.clientX + 'px';
+            ref.current.style.top = e.clientY + 'px';
+          }
+        };
+        const down = () => {
+          setWhacking(true);
+          SFX.swat();
+          setTimeout(() => setWhacking(false), 100);
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mousedown', down);
+        return () => {
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mousedown', down);
+        };
+      }, [gameActive]);
+
+      if (!gameActive) return null;
+
+      return (
+        <div ref={ref} className={`hammer-cursor ${whacking ? 'whacking' : ''}`}>
+          <HammerSVG />
+        </div>
+      );
+    }
+
+    // ─── Bill Component ─────────────────────────────────────────
+
+    function Bill({ bill, active, onWhack }) {
+      return (
+        <div
+          className={`bill ${active ? 'active' : ''}`}
+          onMouseDown={(e) => {
+            if (active) {
+              e.preventDefault();
+              onWhack();
+            }
+          }}
+        >
+          <div className="bill-paper">
+            <SealIcon />
+            <div className="bill-number">{bill.label}</div>
+            <div className="bill-type">{bill.type}</div>
+          </div>
+        </div>
+      );
+    }
+
+    // ─── Float Message ──────────────────────────────────────────
+
+    function FloatMessage({ message, type }) {
+      return (
+        <div className={`float-message ${type}`}>
+          {message}
+        </div>
+      );
+    }
+
+    // ─── Hole Component ─────────────────────────────────────────
+
+    function Hole({ state, activeBill, onWhack, floatMsg }) {
+      return (
+        <div className="hole">
+          {floatMsg && (
+            <FloatMessage
+              key={floatMsg.key}
+              message={floatMsg.text}
+              type={floatMsg.type}
+            />
+          )}
+          <div className="hole-mole-area">
+            {activeBill && (
+              <Bill
+                bill={activeBill}
+                active={true}
+                onWhack={onWhack}
+              />
+            )}
+          </div>
+          <div className="hole-front">
+            <HoleFront />
+          </div>
+          <div className="state-label">{state}</div>
+        </div>
+      );
+    }
+
+    // ─── Start Screen ───────────────────────────────────────────
+
+    function StartScreen({ onStart }) {
+      return (
+        <div className="start-screen">
+          <EagleSeal />
+          <h1 className="start-title">
+            Whack-a-<span>Patch</span>
+          </h1>
+          <p className="start-tagline">
+            A Federal Preemption Simulator
+          </p>
+          <p className="start-instructions">
+            State AI bills are popping up across the nation! As a champion of
+            federal uniformity, your sacred duty is to whack them down with the
+            power of preemption before they become law.<br/><br/>
+            You have <strong>30 seconds</strong> — one emergency session — to
+            preempt as many bills as possible.
+          </p>
+          <button className="start-btn" onClick={onStart}>
+            Begin Session
+          </button>
+          <p className="disclaimer">
+            This is satire. No state legislatures were harmed in the making of this game.
+          </p>
+        </div>
+      );
+    }
+
+    // ─── End Screen ─────────────────────────────────────────────
+
+    function getAchievements(score, hits, misses) {
+      const achievements = [];
+      const total = hits + misses;
+      const ratio = total > 0 ? hits / total : 0;
+
+      if (score >= 30) {
+        achievements.push('🏆 Preemption Champion');
+        achievements.push('💀 State Sovereignty Destroyer');
+        achievements.push('📋 Uniform Framework Achieved');
+      } else if (score >= 15) {
+        achievements.push('🤝 Industry\'s Little Helper');
+        achievements.push('📊 Partial Preemption Success');
+        if (ratio > 0.6) achievements.push('⚖️ Commerce Clause Connoisseur');
+      } else {
+        achievements.push('🛡️ Federalism Defender (oops!)');
+        achievements.push('🙏 The States Thank You');
+        if (score === 0) achievements.push('🏛️ 10th Amendment Purist');
+      }
+
+      if (hits >= 5 && misses === 0) {
+        achievements.push('🎯 Perfect Preemption Record');
+      }
+
+      return achievements;
+    }
+
+    function EndScreen({ score, hits, misses, onRestart }) {
+      const achievements = getAchievements(score, hits, misses);
+
+      return (
+        <div className="end-screen">
+          <EagleSeal />
+          <p className="end-label">Session Adjourned</p>
+          <div className="end-score">{score}</div>
+          <p className="end-label">Bills Preempted</p>
+
+          <div className="end-stats">
+            <div className="end-stat">
+              <div className="end-stat-value">{hits}</div>
+              <div className="end-stat-label">Hits</div>
+            </div>
+            <div className="end-stat">
+              <div className="end-stat-value">{misses}</div>
+              <div className="end-stat-label">Escaped</div>
+            </div>
+            <div className="end-stat">
+              <div className="end-stat-value">
+                {hits + misses > 0 ? Math.round((hits / (hits + misses)) * 100) : 0}%
+              </div>
+              <div className="end-stat-label">Preemption Rate</div>
+            </div>
+          </div>
+
+          <div className="achievements">
+            {achievements.map((a, i) => (
+              <div key={i} className="achievement">{a}</div>
+            ))}
+          </div>
+
+          <button className="restart-btn" onClick={onRestart}>
+            New Session
+          </button>
+
+          <p className="disclaimer">
+            Remember: in the real world, the laboratories of democracy are a feature, not a bug.
+          </p>
+        </div>
+      );
+    }
+
+    // ─── Main Game ──────────────────────────────────────────────
+
+    function Game() {
+      const [gameState, setGameState] = useState('start'); // start | playing | ended
+      const [score, setScore] = useState(0);
+      const [hits, setHits] = useState(0);
+      const [misses, setMisses] = useState(0);
+      const [timeLeft, setTimeLeft] = useState(GAME_DURATION);
+      const [activeHoles, setActiveHoles] = useState({}); // { holeIndex: bill }
+      const [floatMessages, setFloatMessages] = useState({}); // { holeIndex: {text, type, key} }
+
+      const hitMsgIdx = useRef(0);
+      const missMsgIdx = useRef(0);
+      const msgCounter = useRef(0);
+      const gameLoopRef = useRef(null);
+      const timerRef = useRef(null);
+      const activeHolesRef = useRef({});
+
+      // Keep ref in sync
+      useEffect(() => { activeHolesRef.current = activeHoles; }, [activeHoles]);
+
+      const getRandomBill = useCallback((holeIndex) => {
+        const state = STATES[holeIndex];
+        // Prefer bills matching this state, but allow any
+        const matching = BILLS.filter(b => b.state === state);
+        const pool = matching.length > 0 && Math.random() > 0.3 ? matching : BILLS;
+        return pool[Math.floor(Math.random() * pool.length)];
+      }, []);
+
+      const showFloat = useCallback((holeIndex, type) => {
+        const messages = type === 'hit' ? HIT_MESSAGES : MISS_MESSAGES;
+        const idxRef = type === 'hit' ? hitMsgIdx : missMsgIdx;
+        const text = messages[idxRef.current % messages.length];
+        idxRef.current++;
+        msgCounter.current++;
+
+        setFloatMessages(prev => ({
+          ...prev,
+          [holeIndex]: { text, type, key: msgCounter.current }
+        }));
+
+        setTimeout(() => {
+          setFloatMessages(prev => {
+            const next = { ...prev };
+            if (next[holeIndex] && next[holeIndex].key === msgCounter.current) {
+              delete next[holeIndex];
+            }
+            return next;
+          });
+        }, 1200);
+      }, []);
+
+      const whackBill = useCallback((holeIndex) => {
+        setActiveHoles(prev => {
+          if (!prev[holeIndex]) return prev;
+          const next = { ...prev };
+          delete next[holeIndex];
+          return next;
+        });
+        setScore(s => s + 1);
+        setHits(h => h + 1);
+        showFloat(holeIndex, 'hit');
+        SFX.hit();
+      }, [showFloat]);
+
+      const startGame = useCallback(() => {
+        setGameState('playing');
+        setScore(0);
+        setHits(0);
+        setMisses(0);
+        setTimeLeft(GAME_DURATION);
+        setActiveHoles({});
+        setFloatMessages({});
+        hitMsgIdx.current = 0;
+        missMsgIdx.current = 0;
+      }, []);
+
+      // Timer
+      useEffect(() => {
+        if (gameState !== 'playing') return;
+
+        timerRef.current = setInterval(() => {
+          setTimeLeft(t => {
+            if (t <= 1) {
+              setGameState('ended');
+              return 0;
+            }
+            return t - 1;
+          });
+        }, 1000);
+
+        return () => clearInterval(timerRef.current);
+      }, [gameState]);
+
+      // Game loop - pop bills up and down
+      useEffect(() => {
+        if (gameState !== 'playing') return;
+
+        const popBill = () => {
+          const emptyHoles = STATES.map((_, i) => i)
+            .filter(i => !activeHolesRef.current[i]);
+          if (emptyHoles.length === 0) return;
+
+          const holeIndex = emptyHoles[Math.floor(Math.random() * emptyHoles.length)];
+          const bill = getRandomBill(holeIndex);
+
+          setActiveHoles(prev => ({ ...prev, [holeIndex]: bill }));
+          SFX.popUp();
+
+          // Bill stays up for a random duration then hides
+          const stayDuration = 1200 + Math.random() * 1800;
+          setTimeout(() => {
+            setActiveHoles(prev => {
+              if (prev[holeIndex] && prev[holeIndex].id === bill.id) {
+                // Missed
+                setMisses(m => m + 1);
+                showFloat(holeIndex, 'miss');
+                SFX.escape();
+                const next = { ...prev };
+                delete next[holeIndex];
+                return next;
+              }
+              return prev;
+            });
+          }, stayDuration);
+        };
+
+        // Pop bills at increasing rate
+        const scheduleNext = () => {
+          const baseDelay = 600;
+          const variance = 800;
+          const delay = baseDelay + Math.random() * variance;
+          gameLoopRef.current = setTimeout(() => {
+            popBill();
+            scheduleNext();
+          }, delay);
+        };
+
+        // Start with a bill immediately
+        popBill();
+        scheduleNext();
+
+        return () => clearTimeout(gameLoopRef.current);
+      }, [gameState, getRandomBill, showFloat]);
+
+      // Clean up on game end
+      useEffect(() => {
+        if (gameState === 'ended') {
+          clearTimeout(gameLoopRef.current);
+          clearInterval(timerRef.current);
+          setActiveHoles({});
+          SFX.gameOver();
+        }
+      }, [gameState]);
+
+      const formatTime = (seconds) => {
+        const m = Math.floor(seconds / 60);
+        const s = seconds % 60;
+        return `${m}:${s.toString().padStart(2, '0')}`;
+      };
+
+      return (
+        <div className={gameState === 'playing' ? 'game-active' : ''}>
+          <HammerCursor gameActive={gameState === 'playing'} />
+
+          <div className="game-header">
+            <h1 className="game-title">
+              Whack-a-<span>Patch</span>
+            </h1>
+            <p className="game-subtitle">Federal Preemption Simulator</p>
+          </div>
+
+          {gameState === 'start' && <StartScreen onStart={startGame} />}
+
+          {gameState === 'playing' && (
+            <>
+              <div className="hud">
+                <div className="hud-item">
+                  <div>
+                    <div className="hud-label">Score</div>
+                    <div className="hud-value">{score}</div>
+                  </div>
+                </div>
+                <div className="hud-item">
+                  <div>
+                    <div className="hud-label">Session Timer</div>
+                    <div className={`hud-value ${timeLeft <= 15 ? 'timer-warning' : ''}`}>
+                      {formatTime(timeLeft)}
+                    </div>
+                  </div>
+                </div>
+                <div className="hud-item">
+                  <div>
+                    <div className="hud-label">Escaped</div>
+                    <div className="hud-value">{misses}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="board-container">
+                <div className="game-board">
+                  {STATES.map((state, i) => (
+                    <Hole
+                      key={state}
+                      state={state}
+                      activeBill={activeHoles[i] || null}
+                      floatMsg={floatMessages[i] || null}
+                      onWhack={() => whackBill(i)}
+                    />
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {gameState === 'ended' && (
+            <EndScreen
+              score={score}
+              hits={hits}
+              misses={misses}
+              onRestart={startGame}
+            />
+          )}
+        </div>
+      );
+    }
+
+    // ─── Mount ──────────────────────────────────────────────────
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<Game />);
+  </script>
+</body>
+</html>
